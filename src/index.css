@@ -1,0 +1,95 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/hanken-grotesk';
+
+@theme {
+  --font-sans: 'Hanken Grotesk Variable', ui-sans-serif, system-ui, sans-serif;
+
+  --color-abyss: #1b2632; /* Sidebar */
+  --color-ink: #2c3b4d; /* Headings, text, income */
+  --color-canvas: #eee9df; /* Page background */
+  --color-card: #f8f6f1; /* Card surface */
+  --color-oat: #c9c1b1; /* Borders, muted tracks */
+  --color-flame: #ffb162; /* Active nav, highlights */
+  --color-truffle: #a35139; /* Expenses, alerts */
+
+  /* Derived from the palette above */
+  --color-muted: #5b6675; /* Secondary text, readable on card and canvas */
+  --color-steel: #7c93ab; /* Lighter Blue Fantastic: fourth chart colour, set-aside money */
+}
+
+/*
+  "desk" is the no-scroll layout. It covers 1280x720 and up, with some slack
+  because a browser's own toolbars eat into the window height. Anything smaller
+  stacks and scrolls normally. Keep in sync with DESK_QUERY in lib/hooks.ts.
+*/
+@custom-variant desk {
+  @media (min-width: 1180px) and (min-height: 660px) {
+    @slot;
+  }
+}
+
+@layer base {
+  body {
+    @apply bg-canvas text-ink antialiased;
+  }
+  button,
+  select,
+  [role='button'] {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+  .on-dark :focus-visible {
+    outline-color: var(--color-flame);
+  }
+  .on-dark dialog :focus-visible {
+    outline-color: var(--color-ink);
+  }
+  .recharts-wrapper :focus {
+    outline: none;
+  }
+}
+
+@utility btn {
+  @apply inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-semibold whitespace-nowrap transition-colors disabled:opacity-50;
+}
+
+@layer components {
+  .card {
+    @apply rounded-xl border border-oat/60 bg-card;
+  }
+  .btn-primary {
+    @apply btn bg-flame text-abyss hover:bg-[#f9a24a];
+  }
+  .btn-quiet {
+    @apply btn border border-oat bg-card text-ink hover:bg-canvas;
+  }
+  .btn-danger {
+    @apply btn bg-truffle text-card hover:bg-[#8c432e];
+  }
+  .btn-small {
+    @apply inline-flex h-7 items-center justify-center gap-1 rounded-md border border-oat px-2 text-xs font-semibold whitespace-nowrap text-ink transition-colors hover:border-ink hover:bg-ink hover:text-card disabled:opacity-50;
+  }
+  .btn-icon {
+    @apply inline-flex size-8 items-center justify-center rounded-lg text-muted transition-colors hover:bg-canvas hover:text-ink disabled:opacity-40;
+  }
+  .field {
+    @apply h-9 w-full rounded-lg border border-oat bg-white/60 px-3 text-sm text-ink placeholder:text-muted/80;
+  }
+}
+
+dialog::backdrop {
+  background: rgb(27 38 50 / 0.55);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
