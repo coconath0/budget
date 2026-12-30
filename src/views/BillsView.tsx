@@ -15,7 +15,7 @@ export function BillsView() {
   const [form, setForm] = useState<{ bill?: Bill } | null>(null)
   const s = summarize(state, period, today)
   const add = (
-    <button type="button" className="btn-quiet !h-8" onClick={() => setForm({})}>
+    <button type="button" className="btn-quiet h-8" onClick={() => setForm({})}>
       <Plus className="size-4" aria-hidden />
       Add bill
     </button>
