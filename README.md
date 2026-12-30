@@ -37,11 +37,14 @@ npm run dev
 ## How safe to spend works
 
 ```
-Income - Bills - Envelopes - Goals - Spent = Safe to spend
+Carryover + Income - Bills - Envelopes - Goals - Spent = Safe to spend
 ```
 
+- **Carryover** is what was left from before. By default it is what was in checking before the period started, less money already held for split bills. Use the pencil on the dashboard to set your own amount for a period.
 - **Income** is what has arrived plus paydays still to come in the period.
 - **Bills** is what has been paid plus what is still due. Overdue bills count in the current period.
+- **Split bills** count as an even part per paycheck instead: a monthly bill is divided by 4 when paid weekly, or by 2 when paid every 2 weeks. Turn this on per bill in the Bills tab. It applies to pay periods, not the Month view.
+- If checking can't cover the result, the dashboard says how much it is short.
 - **Envelopes** is only the money *not used yet*. Used envelope money is already in Spent, so nothing counts twice.
 - **Goals** is the planned amount, or what you actually added if that is more.
 - In a pay period, monthly envelope and goal amounts are scaled down. Two weeks gets 12/26 of the month.
@@ -53,7 +56,7 @@ Income - Bills - Envelopes - Goals - Spent = Safe to spend
 - Money is stored in whole cents and dates as `YYYY-MM-DD`.
 - The first visit loads sample data. **Start fresh** clears it.
 
-## Design notes
+## Design notes - Based on Pinterest palette
 
 | Colour | Hex | Used for |
 | --- | --- | --- |
