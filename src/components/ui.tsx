@@ -30,6 +30,33 @@ export function Segmented<T extends string>({
   )
 }
 
+export function Switch({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string
+  checked: boolean
+  onChange: (checked: boolean) => void
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => onChange(!checked)}
+      className={`relative h-6 w-10 shrink-0 rounded-full transition-colors ${checked ? 'bg-ink' : 'bg-oat'}`}
+    >
+      <span
+        className={`absolute top-1 left-1 size-4 rounded-full transition-transform ${
+          checked ? 'translate-x-4 bg-flame' : 'bg-card'
+        }`}
+      />
+    </button>
+  )
+}
+
 export function Progress({
   value,
   max,

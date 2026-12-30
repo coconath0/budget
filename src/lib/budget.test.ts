@@ -6,9 +6,10 @@ import {
   contribute,
   deleteTransaction,
   payBill,
+  setCarryover,
   updateTransaction,
 } from './actions'
-import { dailySpending, dueDates, getPeriod, netWorth, perPeriod, summarize } from './budget'
+import { carryover, carryoverKey, dailySpending, dueDates, getPeriod, netWorth, perPeriod, summarize } from './budget'
 import { addMonths, nextOccurrence } from './dates'
 import { parseMoney } from './money'
 import { parseBackup, serializeBackup } from './storage'
@@ -67,6 +68,7 @@ describe('safe to spend', () => {
     state.envelopes.groceries = 30000
     state = addTransaction(state, { type: 'income', date: TODAY, description: 'Pay', amount: 100000, accountId: 'chk' })
     const period = getPeriod(state.settings, TODAY, 0)
+    state = setCarryover(state, carryoverKey(period), 0)
     const before = summarize(state, period, TODAY).safeToSpend
     expect(before).toBe(70000)
 
@@ -105,6 +107,72 @@ describe('safe to spend', () => {
     expect(summarize(state, period, TODAY).goals).toBe(10000)
     expect(summarize(contribute(state, 'g', 4000, TODAY), period, TODAY).goals).toBe(10000)
     expect(summarize(contribute(state, 'g', 15000, TODAY), period, TODAY).goals).toBe(15000)
+  })
+})
+
+describe('carryover and split bills', () => {
+  // Paid today, and rent bigger than the paycheck is due today too.
+  const big: Bill = { ...rent, amount: 145000, nextDate: TODAY, anchorDay: 28 }
+  function payday(before: number, bill: Partial<Bill> = {}, payLength: 7 | 14 = 14): AppState {
+    return addTransaction(
+      {
+        ...base(),
+        accounts: [{ id: 'chk', name: 'Checking', type: 'checking', balance: before }],
+        bills: [{ ...big, ...bill }],
+        settings: { periodMode: 'pay', payAnchor: TODAY, payLength },
+      },
+      { type: 'income', date: TODAY, description: 'Pay', amount: 140000, accountId: 'chk' },
+    )
+  }
+  const now = (state: AppState) => getPeriod(state.settings, TODAY, 0)
+  const at = (state: AppState, offset = 0) =>
+    summarize(state, getPeriod(state.settings, TODAY, offset), TODAY)
+
+  it('defaults to the checking balance from before the period', () => {
+    expect(at(payday(30000))).toMatchObject({ carryover: 30000, safeToSpend: 25000 })
+  })
+  it('does not subtract spending twice', () => {
+    const spent = addTransaction(payday(30000), { type: 'expense', category: 'fun', date: TODAY, description: 'Show', amount: 4000, accountId: 'chk' })
+    expect(at(spent)).toMatchObject({ carryover: 30000, safeToSpend: 21000 })
+  })
+  it('uses an amount set by hand for that period only, and can go back', () => {
+    const state = payday(30000)
+    const set = setCarryover(state, carryoverKey(now(state)), 50000)
+    expect(at(set).safeToSpend).toBe(45000)
+    expect(at(set, 1).carryover).toBe(0)
+    expect(at(setCarryover(set, carryoverKey(now(state)), null)).carryover).toBe(30000)
+  })
+  it('takes half of a monthly bill every two weeks, and a quarter every week', () => {
+    expect(at(payday(0, { split: true })).billsCounted).toBe(72500)
+    expect(at(payday(0, { split: true }, 7)).billsCounted).toBe(36250)
+  })
+  it('matches the real cash once earlier paychecks have set their part aside', () => {
+    // 1,000 before: 725 held for rent, 275 free. 1,000 + 1,400 - 1,450 = 950 left.
+    expect(at(payday(100000, { split: true }))).toMatchObject({ carryover: 27500, safeToSpend: 95000, checkingShort: 0 })
+  })
+  it('warns when nothing was set aside', () => {
+    // Shows 675, but checking only has 1,400 for a 1,450 rent.
+    expect(at(payday(0, { split: true }))).toMatchObject({ safeToSpend: 67500, checkingShort: 72500 })
+  })
+  it('stays the same after a split bill is paid', () => {
+    const state = payday(100000, { split: true })
+    expect(at(payBill(state, 'rent', TODAY))).toMatchObject({ safeToSpend: 95000, checkingShort: 0 })
+  })
+  it('holds money for a split bill that is due in a later period', () => {
+    // Paid weekly and due in the second week: two of four parts should be there already.
+    const state = payday(100000, { split: true, nextDate: '2027-01-05' }, 7)
+    expect(carryover(state, now(state))).toMatchObject({ held: 72500, amount: 27500 })
+  })
+  it('ignores splitting in the month view', () => {
+    const state = payday(0, { split: true })
+    state.settings.periodMode = 'month'
+    expect(at(state).billsCounted).toBe(145000)
+  })
+  it('keeps loading data saved before these options existed', () => {
+    const old = JSON.parse(serializeBackup(sampleState(TODAY)))
+    for (const bill of old.state.bills) delete bill.split
+    delete old.state.carryovers
+    expect(() => parseBackup(JSON.stringify(old))).not.toThrow()
   })
 })
 

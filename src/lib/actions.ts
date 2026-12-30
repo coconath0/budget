@@ -118,6 +118,14 @@ export function contribute(
   return { ...state, contributions: [...state.contributions, entry] }
 }
 
+/** Sets a period's carryover by hand, or goes back to the automatic amount with null. */
+export function setCarryover(state: AppState, key: string, amount: Cents | null): AppState {
+  const carryovers = { ...state.carryovers }
+  if (amount === null) delete carryovers[key]
+  else carryovers[key] = amount
+  return { ...state, carryovers }
+}
+
 function upsert<T extends { id: string }>(items: T[], item: T): T[] {
   return items.some((i) => i.id === item.id)
     ? items.map((i) => (i.id === item.id ? item : i))

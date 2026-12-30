@@ -35,6 +35,7 @@ export function RecurringForm({
   const [nextDate, setNextDate] = useState(item?.nextDate ?? today)
   const [accountId, setAccountId] = useState(item?.accountId ?? state.accounts[0]?.id ?? '')
   const [autopay, setAutopay] = useState(item && 'autopay' in item ? item.autopay : false)
+  const [split, setSplit] = useState(item && 'split' in item ? !!item.split : false)
   const isBill = type === 'bill'
 
   function submit() {
@@ -52,7 +53,7 @@ export function RecurringForm({
       accountId,
     }
     commit(
-      (s) => (isBill ? saveBill(s, { ...base, autopay }) : saveIncome(s, base)),
+      (s) => (isBill ? saveBill(s, { ...base, autopay, split }) : saveIncome(s, base)),
       `${base.name} saved`,
     )
   }
@@ -84,6 +85,12 @@ export function RecurringForm({
         <label className="flex items-center gap-2 self-end pb-2 text-sm">
           <input type="checkbox" checked={autopay} onChange={(event) => setAutopay(event.target.checked)} className="size-4 accent-ink" />
           On autopay
+        </label>
+      )}
+      {isBill && (
+        <label className="col-span-2 flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={split} onChange={(event) => setSplit(event.target.checked)} className="size-4 accent-ink" />
+          Split across paychecks
         </label>
       )}
     </FormModal>

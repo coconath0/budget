@@ -47,6 +47,8 @@ export function KpiRow() {
       ? 'left over when this period ended'
       : s.safeToSpend < 0
         ? 'over plan for this period'
+        : s.checkingShort
+          ? `checking is ${money(s.checkingShort)} short of this`
         : period.when === 'future'
           ? `${money(s.perDay)} a day for ${dayCount}`
           : `${money(s.perDay)} a day, ${dayCount} left`

@@ -55,6 +55,8 @@ export interface Recurring {
 
 export interface Bill extends Recurring {
   autopay: boolean
+  /** Take an even part of this bill from each pay period instead of all of it when due. */
+  split?: boolean
 }
 
 export type IncomeSource = Recurring
@@ -103,6 +105,8 @@ export interface AppState {
   goals: Goal[]
   contributions: Contribution[]
   presets: Preset[]
+  /** Carryover amounts set by hand, by period (see carryoverKey). Others are worked out. */
+  carryovers?: Record<string, Cents>
   settings: Settings
 }
 

@@ -8,6 +8,7 @@ export function FormModal({
   submitLabel = 'Save',
   onSubmit,
   onDelete,
+  deleteLabel = 'Delete',
   onClose,
   children,
 }: {
@@ -15,6 +16,7 @@ export function FormModal({
   submitLabel?: string
   onSubmit: () => string | void
   onDelete?: () => void
+  deleteLabel?: string
   onClose: () => void
   children: ReactNode
 }) {
@@ -47,7 +49,7 @@ export function FormModal({
                 onClose()
               }}
             >
-              Delete
+              {deleteLabel}
             </button>
           )}
           <button type="button" className="btn-quiet" onClick={onClose}>

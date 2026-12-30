@@ -2,9 +2,9 @@ import { Pencil, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { PagedTable, RowActions } from '../components/PagedTable'
 import { FREQUENCIES, RecurringForm } from '../components/RecurringForm'
-import { Empty, Stats } from '../components/ui'
-import { payBill } from '../lib/actions'
-import { summarize, upcomingBills } from '../lib/budget'
+import { Empty, Stats, Switch } from '../components/ui'
+import { payBill, saveBill } from '../lib/actions'
+import { paychecksPerBill, splitShare, summarize, upcomingBills } from '../lib/budget'
 import { formatDate, relativeDay } from '../lib/dates'
 import { money } from '../lib/money'
 import { useStore } from '../state/store'
@@ -61,8 +61,35 @@ export function BillsView() {
           { header: 'Repeats', cell: (bill) => FREQUENCIES[bill.frequency], className: 'hidden text-muted md:table-cell' },
           {
             header: 'Paid from',
-            className: 'hidden text-muted lg:table-cell',
+            className: 'hidden text-muted 2xl:table-cell',
             cell: (bill) => state.accounts.find((a) => a.id === bill.accountId)?.name ?? 'No account',
+          },
+          {
+            header: 'Split across paychecks',
+            cell: (bill) => {
+              if (paychecksPerBill(bill, state.settings) === 1) {
+                return <span className="text-xs text-muted">Due every paycheck</span>
+              }
+              return (
+                <span className="flex items-center gap-2.5">
+                  <Switch
+                    label={`Split ${bill.name} across paychecks`}
+                    checked={!!bill.split}
+                    onChange={(split) =>
+                      commit(
+                        (st) => saveBill(st, { ...bill, split }),
+                        split ? `${bill.name} is split across paychecks` : `${bill.name} counts in full when due`,
+                      )
+                    }
+                  />
+                  {bill.split && (
+                    <span className="text-xs whitespace-nowrap text-muted tabular-nums">
+                      {money(splitShare(bill, state.settings))} each
+                    </span>
+                  )}
+                </span>
+              )
+            },
           },
           { header: 'Amount', align: 'right', cell: (bill) => <span className="font-semibold tabular-nums">{money(bill.amount)}</span> },
           {

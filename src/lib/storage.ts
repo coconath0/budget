@@ -64,7 +64,7 @@ const sections: Record<Exclude<keyof AppState, 'version'>, Check> = {
       dueDate: optional(isISODate),
     }),
   ),
-  bills: listOf(shape({ ...recurring, autopay: flag })),
+  bills: listOf(shape({ ...recurring, autopay: flag, split: optional(flag) })),
   income: listOf(shape(recurring)),
   envelopes: shape(Object.fromEntries(CATEGORY_IDS.map((id) => [id, positive]))),
   goals: listOf(
@@ -78,6 +78,9 @@ const sections: Record<Exclude<keyof AppState, 'version'>, Check> = {
     }),
   ),
   contributions: listOf(shape({ id: text, goalId: text, date: isISODate, amount: positive })),
+  carryovers: optional(
+    (v) => typeof v === 'object' && v !== null && Object.values(v).every(positive),
+  ),
   presets: listOf(shape({ id: text, label: text, amount: positive, category })),
   settings: shape({
     periodMode: oneOf('pay', 'month'),

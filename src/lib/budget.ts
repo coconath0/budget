@@ -5,11 +5,13 @@ import type {
   Bill,
   CategoryId,
   Cents,
+  Frequency,
   Goal,
   ISODate,
   PeriodMode,
   Recurring,
   Settings,
+  Transaction,
 } from '../types'
 import {
   addDays,
@@ -84,6 +86,69 @@ export function dueDates(item: Recurring, period: Period): ISODate[] {
 const sum = <T>(items: T[], value: (item: T) => number) =>
   items.reduce((total, item) => total + value(item), 0)
 
+/** How many paychecks a bill can be split across, by days in the pay period. */
+const PAYCHECKS: Record<Frequency, Record<Settings['payLength'], number>> = {
+  weekly: { 7: 1, 14: 1, 28: 1 },
+  biweekly: { 7: 2, 14: 1, 28: 1 },
+  monthly: { 7: 4, 14: 2, 28: 1 },
+  quarterly: { 7: 13, 14: 6, 28: 3 },
+  yearly: { 7: 52, 14: 26, 28: 13 },
+}
+
+export const paychecksPerBill = (bill: Bill, settings: Settings) =>
+  PAYCHECKS[bill.frequency][settings.payLength]
+
+/** What each paycheck puts towards a split bill. Rounds up so the parts cover it. */
+export const splitShare = (bill: Bill, settings: Settings): Cents =>
+  Math.ceil(bill.amount / paychecksPerBill(bill, settings))
+
+const isSplit = (bill: Bill, state: AppState, period: Period) =>
+  period.mode === 'pay' && !!bill.split && paychecksPerBill(bill, state.settings) > 1
+
+export const carryoverKey = (period: Period) => `${period.start}_${period.end}`
+
+/** What was in checking before the period began, by undoing everything since. */
+function checkingAtStart(state: AppState, period: Period): Cents {
+  const checking = state.accounts.filter((a) => a.type === 'checking')
+  const ids = new Set(checking.map((a) => a.id))
+  const change = (t: Transaction) =>
+    (ids.has(t.accountId) ? (t.type === 'income' ? t.amount : -t.amount) : 0) +
+    (t.type === 'transfer' && ids.has(t.toAccountId ?? '') ? t.amount : 0)
+  return (
+    sum(checking, (a) => a.balance) -
+    sum(
+      state.transactions.filter((t) => t.date >= period.start),
+      change,
+    )
+  )
+}
+
+/** The part of a split bill that earlier paychecks should already have put aside. */
+function heldBefore(state: AppState, bill: Bill, period: Period): Cents {
+  const paidDates = state.transactions
+    .filter((t) => t.sourceId === bill.id && t.dueDate && inPeriod(t.date, period))
+    .map((t) => t.dueDate!)
+  const due = [...paidDates, bill.nextDate].sort()[0]
+  const periodsToGo =
+    due <= period.end ? 1 : Math.floor(diffDays(period.start, due) / period.days) + 1
+  return Math.max(0, bill.amount - splitShare(bill, state.settings) * periodsToGo)
+}
+
+/**
+ * Money left over from before the period. Unless it was set by hand, this is
+ * the opening checking balance less what is already held for split bills.
+ */
+export function carryover(state: AppState, period: Period) {
+  const held = sum(
+    state.bills.filter((b) => isSplit(b, state, period)),
+    (b) => heldBefore(state, b, period),
+  )
+  const automatic =
+    period.when === 'current' ? Math.max(0, checkingAtStart(state, period) - held) : 0
+  const byHand = state.carryovers?.[carryoverKey(period)]
+  return { amount: byHand ?? automatic, automatic, held, isSet: byHand !== undefined }
+}
+
 export function goalSaved(state: AppState, goal: Goal): Cents {
   return (
     goal.openingSaved +
@@ -115,10 +180,17 @@ export function spentByCategory(state: AppState, period: Period): Record<Categor
 }
 
 export interface Summary {
+  carryover: Cents
   incomeReceived: Cents
   incomeExpected: Cents
   billsPaid: Cents
   billsDue: Cents
+  /** What safe to spend takes off for bills, with split bills at their share. */
+  billsCounted: Cents
+  /** The part of billsCounted that comes from split bills. */
+  splitCounted: Cents
+  /** What split bills really cost in this period, paid or due. */
+  splitActual: Cents
   /** Envelope money not used yet. Envelope money already used is in `spent`. */
   envelopesLeft: Cents
   goals: Cents
@@ -126,6 +198,8 @@ export interface Summary {
   safeToSpend: Cents
   daysLeft: number
   perDay: Cents
+  /** How far checking would fall short if all of safe to spend were spent. */
+  checkingShort: Cents
   /** Money that has actually moved: received minus paid and spent. */
   cashFlow: Cents
 }
@@ -152,22 +226,63 @@ export function summarize(state: AppState, period: Period, today: ISODate): Summ
         )
   const goals = sum(state.goals, (g) => goalForPeriod(state, g, period).reserved)
 
+  const splitBills = state.bills.filter((b) => isSplit(b, state, period))
+  const splitIds = new Set(splitBills.map((b) => b.id))
+  const splitActual =
+    sum(
+      inside.filter((t) => t.type === 'bill' && splitIds.has(t.sourceId ?? '')),
+      (t) => t.amount,
+    ) + sum(splitBills, (b) => b.amount * dueDates(b, period).length)
+  // A past period only counts split bills that were already being paid by then.
+  const splitCounted = sum(
+    splitBills.filter(
+      (b) =>
+        period.when !== 'past' ||
+        state.transactions.some((t) => t.sourceId === b.id && t.date <= period.end),
+    ),
+    (b) => splitShare(b, state.settings),
+  )
+  const billsCounted = billsPaid + billsDue - splitActual + splitCounted
+
+  const carried = carryover(state, period)
   const safeToSpend =
-    incomeReceived + incomeExpected - billsPaid - billsDue - envelopesLeft - goals - spent
+    carried.amount +
+    incomeReceived +
+    incomeExpected -
+    billsCounted -
+    envelopesLeft -
+    goals -
+    spent
+
+  // Splitting assumes earlier paychecks set money aside, and a carryover typed in
+  // by hand can be wrong. Either way, check that the money is really there.
+  const checking = state.accounts.filter((a) => a.type === 'checking')
+  const uncommitted =
+    sum(checking, (a) => a.balance) + incomeExpected - billsDue - envelopesLeft
+  const checkingShort =
+    period.when === 'current' && checking.length && (splitCounted || carried.isSet)
+      ? Math.max(0, Math.max(0, safeToSpend) - uncommitted)
+      : 0
+
   const daysLeft =
     period.when === 'past' ? 0 : period.when === 'future' ? period.days : diffDays(today, period.end) + 1
 
   return {
+    carryover: carried.amount,
     incomeReceived,
     incomeExpected,
     billsPaid,
     billsDue,
+    billsCounted,
+    splitCounted,
+    splitActual,
     envelopesLeft,
     goals,
     spent,
     safeToSpend,
     daysLeft,
     perDay: daysLeft ? Math.max(0, Math.floor(safeToSpend / daysLeft)) : 0,
+    checkingShort,
     cashFlow: incomeReceived - billsPaid - spent,
   }
 }

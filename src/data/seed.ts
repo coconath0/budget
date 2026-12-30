@@ -62,8 +62,8 @@ const HABITS: {
   { category: 'personal', names: ['Haircut', 'Skincare'], chance: 0.05, min: 1600, max: 4200, account: 'card' },
 ]
 
-const BILLS: { name: string; amount: number; day: number; autopay: boolean }[] = [
-  { name: 'Rent', amount: 145000, day: 1, autopay: false },
+const BILLS: { name: string; amount: number; day: number; autopay: boolean; split?: boolean }[] = [
+  { name: 'Rent', amount: 145000, day: 1, autopay: false, split: true },
   { name: 'Gym', amount: 3500, day: 5, autopay: true },
   { name: 'Electric and gas', amount: 8640, day: 12, autopay: false },
   { name: 'Car payment', amount: 28500, day: 15, autopay: true },
@@ -125,6 +125,7 @@ export function sampleState(today: ISODate): AppState {
       anchorDay: bill.day,
       accountId: 'checking',
       autopay: bill.autopay,
+      split: bill.split ?? false,
     }
   })
 

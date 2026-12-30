@@ -1,9 +1,12 @@
+import { Pencil } from 'lucide-react'
 import { useState } from 'react'
 import { Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
 import { CATEGORIES, CATEGORY_IDS } from '../../data/categories'
-import { spentByCategory, summarize, type Summary } from '../../lib/budget'
-import { money, moneyWhole } from '../../lib/money'
+import { setCarryover } from '../../lib/actions'
+import { carryover, carryoverKey, spentByCategory, summarize, type Summary } from '../../lib/budget'
+import { money, moneyWhole, parseMoney, toInput } from '../../lib/money'
 import { useStore } from '../../state/store'
+import { FormModal, TextField } from '../FormModal'
 import { Empty, Segmented } from '../ui'
 import { ChartTip } from './ChartTip'
 import { DashCard } from './DashCard'
@@ -40,24 +43,27 @@ export function SafeToSpendCard() {
 
 /** Each bar starts where the one above it stopped, ending at what's left. */
 function Breakdown({ summary: s }: { summary: Summary }) {
+  const [editing, setEditing] = useState(false)
   const income = s.incomeReceived + s.incomeExpected
+  const total = s.carryover + income
   const outflows = [
-    { label: 'Bills', amount: s.billsPaid + s.billsDue, color: 'bg-truffle', note: s.billsDue ? `${moneyWhole(s.billsDue)} still to pay` : '' },
+    { label: 'Bills', amount: s.billsCounted, color: 'bg-truffle', note: s.splitCounted ? `${moneyWhole(s.splitCounted)} is split` : s.billsDue ? `${moneyWhole(s.billsDue)} still to pay` : '' },
     { label: 'Envelopes', amount: s.envelopesLeft, color: 'bg-steel', note: s.envelopesLeft ? 'not used yet' : '' },
     { label: 'Goals', amount: s.goals, color: 'bg-steel', note: '' },
     { label: 'Spent', amount: s.spent, color: 'bg-truffle', note: '' },
   ]
-  let remaining = income
+  let remaining = total
   const steps = outflows.map((row) => {
     const top = Math.max(0, remaining)
     remaining -= row.amount
     return { ...row, sign: row.amount ? '−' : '', from: Math.max(0, remaining), to: top }
   })
   const rows = [
-    { label: 'Income', amount: income, sign: '', color: 'bg-ink', note: s.incomeExpected ? `${moneyWhole(s.incomeExpected)} still to come` : '', from: 0, to: income },
+    { label: 'Carryover', amount: s.carryover, sign: s.carryover ? '+' : '', color: 'bg-ink', note: 'from before', from: 0, to: s.carryover },
+    { label: 'Income', amount: income, sign: income ? '+' : '', color: 'bg-ink', note: s.incomeExpected ? `${moneyWhole(s.incomeExpected)} still to come` : '', from: s.carryover, to: total },
     ...steps,
   ]
-  const percent = (value: number) => (income > 0 ? (value / income) * 100 : 0)
+  const percent = (value: number) => (total > 0 ? (value / total) * 100 : 0)
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -67,9 +73,21 @@ function Breakdown({ summary: s }: { summary: Summary }) {
             key={row.label}
             className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_6rem] sm:grid-cols-[minmax(0,11.5rem)_minmax(0,1fr)_6rem] items-center gap-3 text-sm"
           >
-            <span className="truncate">
-              {row.label}
-              {row.note && <span className="ml-1.5 text-xs text-muted">{row.note}</span>}
+            <span className="flex min-w-0 items-center">
+              <span className="truncate">
+                {row.label}
+                {row.note && <span className="ml-1.5 text-xs text-muted">{row.note}</span>}
+              </span>
+              {row.label === 'Carryover' && (
+                <button
+                  type="button"
+                  aria-label="Edit carryover"
+                  onClick={() => setEditing(true)}
+                  className="ml-1 inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted hover:bg-canvas hover:text-ink"
+                >
+                  <Pencil className="size-3.5" />
+                </button>
+              )}
             </span>
             <span className="relative hidden h-2/5 sm:block max-h-5 min-h-2.5" aria-hidden>
               <span
@@ -99,7 +117,73 @@ function Breakdown({ summary: s }: { summary: Summary }) {
           {money(s.safeToSpend)}
         </span>
       </div>
+      <BreakdownNote summary={s} />
+      {editing && <CarryoverForm onClose={() => setEditing(false)} />}
     </div>
+  )
+}
+
+/** Warns when the money isn't there, or connects split bills to what is really due. */
+function BreakdownNote({ summary: s }: { summary: Summary }) {
+  if (s.checkingShort) {
+    return (
+      <p className="mt-1.5 shrink-0 text-xs font-semibold text-truffle">
+        Checking would be {money(s.checkingShort)} short if you spent all of this.
+      </p>
+    )
+  }
+  if (!s.splitCounted) return null
+  const earlier = s.splitActual - s.splitCounted
+  return (
+    <p className="mt-1.5 shrink-0 text-xs text-muted">
+      {s.splitActual
+        ? `${moneyWhole(s.splitActual)} in split bills falls in this period.${
+            earlier > 0 ? ` ${moneyWhole(earlier)} comes from earlier paychecks.` : ''
+          }`
+        : `${moneyWhole(s.splitCounted)} is set aside for split bills due later.`}
+    </p>
+  )
+}
+
+function CarryoverForm({ onClose }: { onClose: () => void }) {
+  const { state, period, commit } = useStore()
+  const { amount, automatic, held, isSet } = carryover(state, period)
+  const [value, setValue] = useState(toInput(amount))
+  const key = carryoverKey(period)
+  return (
+    <FormModal
+      title="Edit carryover"
+      onClose={onClose}
+      deleteLabel="Use automatic amount"
+      onDelete={
+        isSet
+          ? () => commit((s) => setCarryover(s, key, null), 'Carryover is automatic again')
+          : undefined
+      }
+      onSubmit={() => {
+        const cents = parseMoney(value)
+        if (cents === null) return 'Enter an amount, or 0 for none.'
+        commit((s) => setCarryover(s, key, cents), 'Carryover saved')
+      }}
+    >
+      <div className="col-span-2 space-y-3">
+        <TextField
+          label={`Left over from before ${period.label}`}
+          value={value}
+          onChange={setValue}
+          money
+          autoFocus
+          hint="Leave out money you’re keeping for goals."
+        />
+        <p className="text-xs leading-relaxed text-muted">
+          {period.when === 'current'
+            ? `The automatic amount is ${money(automatic)}: what was in checking before this period${
+                held ? `, less ${money(held)} held for split bills` : ''
+              }.`
+            : 'Only the current period has an automatic amount.'}
+        </p>
+      </div>
+    </FormModal>
   )
 }
 
