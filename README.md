@@ -4,6 +4,8 @@ A personal budgeting tracker that answers one question first: how much is safe t
 
 Everything is stored in your own browser. There is no account and no server.
 
+Future features: Letting user make their account and be able to access anywhere!
+
 ## Getting started
 
 Needs Node 22.12 or newer.
